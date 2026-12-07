@@ -6,9 +6,12 @@ add_executable(lob_tests
   unit/test_message_protocol.cpp
   unit/test_execution_report.cpp
   unit/test_validator.cpp
+  unit/test_recording_listener.cpp
 )
 # gtest_main supplies main(), which runs every TEST.
 target_link_libraries(lob_tests PRIVATE lob lob_warnings GTest::gtest_main)
+target_include_directories(lob_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/support)
+
 
 # Registers each TEST with ctest individually.
 include(GoogleTest)
