@@ -16,3 +16,16 @@ TEST(FixedPoint, ParsePrice) {
     EXPECT_EQ(parse_price("1.5", 3, tick_size), 150); //padding bug fix
 }
 
+TEST(PriceParseResult, ReportsWhy) {
+    constexpr lob::TickSize t{1, 2};
+    EXPECT_EQ(lob::parse_price_result("101.25", t).value, 10125);
+    EXPECT_EQ(lob::parse_price_result("", t).error, lob::PriceError::Empty);
+    EXPECT_EQ(lob::parse_price_result("12x", t).error, lob::PriceError::BadChar);
+    EXPECT_EQ(lob::parse_price_result("1.234", t).error, lob::PriceError::NotOnTick);
+    EXPECT_EQ(lob::parse_price_result("99999999999999999999", t).error, lob::PriceError::Overflow);
+}
+TEST(PriceFormat, FormatsAndRoundTrips) {
+    constexpr lob::TickSize t{1, 2};
+    EXPECT_EQ(lob::format_price(10125, t).view(), "101.25");
+    EXPECT_EQ(lob::format_price(-150, t).view(), "-1.50");
+}
