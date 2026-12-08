@@ -1,6 +1,7 @@
 # One test binary for all unit tests; add new test files here.
 add_executable(lob_tests
   unit/test_order_book.cpp
+  unit/test_matching_engine.cpp
   unit/test_fixed_point.cpp
   unit/test_time.cpp
   unit/test_message_protocol.cpp
