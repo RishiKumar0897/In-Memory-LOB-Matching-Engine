@@ -108,4 +108,25 @@ void OrderBook::check_invariants() const {
     assert(count == index_.size());
 }
 
+std::optional<Price> OrderBook::spread() const {
+    if (bids_.empty() || asks_.empty()) return std::nullopt;
+    return asks_.begin()->first - bids_.begin()->first;
+}
+
+OrderBook::Depth OrderBook::depth(size_t n) const {
+    Depth d;
+    auto collect = [n](const auto& levels, std::vector<LevelInfo>& out) {
+        out.reserve(std::min(n, levels.size()));
+        for (const auto& [price, level] : levels) {
+            if (out.size() == n) break;
+            std::uint64_t total = 0;
+            for (const Order& order : level) total += order.remainingQuantity;
+            out.push_back({price, total, level.size()});
+        }
+    };
+    collect(bids_, d.bids);
+    collect(asks_, d.asks);
+    return d;
+}
+
 } // namespace lob

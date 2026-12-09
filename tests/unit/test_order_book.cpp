@@ -260,3 +260,116 @@ TEST_F(OrderBookTest, CanFillCountsOnlyCrossingLevels) {
     EXPECT_FALSE(book.can_fill(Side::Sell, 100, false, 1)); // no bids at all
     EXPECT_EQ(book.order_count(), 3u);                      // read-only
 }
+
+TEST_F(OrderBookTest, SpreadWhenOneSideEmpty) {
+    EXPECT_FALSE(book.spread().has_value());
+    book.add_order(limit(1, Side::Buy, 100, 10));
+    EXPECT_FALSE(book.spread().has_value());
+    book.add_order(limit(2, Side::Sell, 105, 10));
+    EXPECT_EQ(book.spread(), 5);
+}
+
+TEST_F(OrderBookTest, SpreadValue) {
+    book.add_order(limit(1, Side::Buy, 100, 10));
+    book.add_order(limit(2, Side::Sell, 105, 10));
+    EXPECT_EQ(book.spread(), 5);
+    book.add_order(limit(3, Side::Buy, 101, 10));
+    EXPECT_EQ(book.spread(), 4);
+    book.add_order(limit(4, Side::Sell, 106, 10));
+    EXPECT_EQ(book.spread(), 4);
+}
+
+TEST_F(OrderBookTest, OrdersAddedToExistingLevel) {
+    book.add_order(limit(1, Side::Buy, 100, 10));
+    book.add_order(limit(2, Side::Buy, 100, 20));
+    EXPECT_EQ(book.level_count(Side::Buy), 1u);
+    EXPECT_EQ(book.find_order(1)->remainingQuantity, 10u);
+    EXPECT_EQ(book.find_order(2)->remainingQuantity, 20u);
+}
+
+TEST_F(OrderBookTest, DepthCombinesALevel) {
+    book.add_order(limit(1, Side::Buy, 100, 10));
+    book.add_order(limit(2, Side::Buy, 100, 20));
+    auto d = book.depth(100);
+    ASSERT_EQ(d.bids.size(), 1u);
+    EXPECT_EQ(d.bids[0].price, 100);
+    EXPECT_EQ(d.bids[0].totalQty, 30u);
+}
+
+TEST_F(OrderBookTest, DepthOrderAndLimit) {
+    book.add_order(limit(1, Side::Buy, 100, 10));
+    book.add_order(limit(2, Side::Buy, 101, 20));
+    book.add_order(limit(3, Side::Sell, 105, 30));
+    book.add_order(limit(4, Side::Sell, 104, 40));
+
+    auto d = book.depth(100);
+    ASSERT_EQ(d.bids.size(), 2u);
+    EXPECT_EQ(d.bids[0].price, 101);
+    EXPECT_EQ(d.bids[0].totalQty, 20u);
+    EXPECT_EQ(d.bids[1].price, 100);
+    EXPECT_EQ(d.bids[1].totalQty, 10u);
+
+    ASSERT_EQ(d.asks.size(), 2u);
+    EXPECT_EQ(d.asks[0].price, 104);
+    EXPECT_EQ(d.asks[0].totalQty, 40u);
+    EXPECT_EQ(d.asks[1].price, 105);
+    EXPECT_EQ(d.asks[1].totalQty, 30u);
+}
+
+TEST_F(OrderBookTest, NLargerThanNumberOfLevels) {
+    book.add_order(limit(1, Side::Buy, 100, 10));
+    book.add_order(limit(2, Side::Buy, 101, 20));
+    book.add_order(limit(3, Side::Sell, 105, 30));
+    book.add_order(limit(4, Side::Sell, 104, 40));
+
+    auto d = book.depth(100);
+    ASSERT_EQ(d.bids.size(), 2u);
+    ASSERT_EQ(d.asks.size(), 2u);
+
+    auto d2 = book.depth(5);
+    EXPECT_EQ(d2.bids.size(), 2u);
+    EXPECT_EQ(d2.asks.size(), 2u);
+}
+
+TEST_F(OrderBookTest, DepthAfterPartialFill) {
+    book.add_order(limit(1, Side::Buy, 100, 10));
+    book.add_order(limit(2, Side::Buy, 101, 20));
+    book.add_order(limit(3, Side::Sell, 105, 30));
+    book.add_order(limit(4, Side::Sell, 104, 40));
+
+    Order taker = limit(9, Side::Buy, 105, 25);
+    match(book, taker);
+
+    auto d = book.depth(100);
+    ASSERT_EQ(d.bids.size(), 2u);
+    EXPECT_EQ(d.bids[0].price, 101);
+    EXPECT_EQ(d.bids[0].totalQty, 20u);
+    EXPECT_EQ(d.bids[1].price, 100);
+    EXPECT_EQ(d.bids[1].totalQty, 10u);
+
+    ASSERT_EQ(d.asks.size(), 2u);
+    EXPECT_EQ(d.asks[0].price, 104);
+    EXPECT_EQ(d.asks[0].totalQty, 15u);
+    EXPECT_EQ(d.asks[1].price, 105);
+    EXPECT_EQ(d.asks[1].totalQty, 30u); // partial fill
+}
+
+TEST_F(OrderBookTest, DepthAfterCancel) {
+    book.add_order(limit(1, Side::Buy, 100, 10));
+    book.add_order(limit(2, Side::Buy, 101, 20));
+    book.add_order(limit(3, Side::Sell, 105, 30));
+    book.add_order(limit(4, Side::Sell, 104, 40));
+
+    book.cancel_order(2);
+    book.cancel_order(4);
+
+    auto d = book.depth(100);
+    ASSERT_EQ(d.bids.size(), 1u);
+    EXPECT_EQ(d.bids[0].price, 100);
+    EXPECT_EQ(d.bids[0].totalQty, 10u);
+
+    ASSERT_EQ(d.asks.size(), 1u);
+    EXPECT_EQ(d.asks[0].price, 105);
+    EXPECT_EQ(d.asks[0].totalQty, 30u);
+}
+

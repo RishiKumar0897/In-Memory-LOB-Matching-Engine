@@ -58,6 +58,54 @@ TEST_F(EngineTest, NonCrossingLimitRestsAndIsAcked) {
     EXPECT_EQ(engine.book().best_bid(), 100);
 }
 
+// ---------- top of book / depth ----------
+
+using Level = OrderBook::LevelInfo;
+
+TEST_F(EngineTest, EmptyBookHasNoSpreadOrDepth) {
+    EXPECT_FALSE(engine.book().spread().has_value());
+    const auto d = engine.book().depth(5);
+    EXPECT_TRUE(d.bids.empty());
+    EXPECT_TRUE(d.asks.empty());
+}
+
+TEST_F(EngineTest, RestingOrdersBuildSpreadAndDepth) {
+    engine.onNewOrder(limit(1, Side::Buy, 100, 10));
+    engine.onNewOrder(limit(2, Side::Buy, 100, 5));  // joins the 100 level
+    engine.onNewOrder(limit(3, Side::Buy, 99, 7));
+    engine.onNewOrder(limit(4, Side::Sell, 103, 8));
+    engine.onNewOrder(limit(5, Side::Sell, 105, 4));
+    ASSERT_TRUE(rec.trades.empty()); // nothing crossed
+
+    const OrderBook& book = engine.book();
+    EXPECT_EQ(book.best_bid(), 100);
+    EXPECT_EQ(book.best_ask(), 103);
+    EXPECT_EQ(book.spread(), 3);
+
+    const auto d = book.depth(5);
+    EXPECT_EQ(d.bids, (std::vector<Level>{{100, 15, 2}, {99, 7, 1}}));
+    EXPECT_EQ(d.asks, (std::vector<Level>{{103, 8, 1}, {105, 4, 1}}));
+}
+
+TEST_F(EngineTest, TradesUpdateSpreadAndDepth) {
+    engine.onNewOrder(limit(1, Side::Buy, 100, 10));
+    engine.onNewOrder(limit(2, Side::Sell, 103, 8));
+    engine.onNewOrder(limit(3, Side::Sell, 105, 4));
+
+    // Buy 10 @ 104: takes all 8 at 103, the 2 left over rest as the new best bid.
+    engine.onNewOrder(limit(4, Side::Buy, 104, 10));
+    ASSERT_EQ(rec.trades.size(), 1u);
+
+    const OrderBook& book = engine.book();
+    EXPECT_EQ(book.best_bid(), 104);
+    EXPECT_EQ(book.best_ask(), 105);
+    EXPECT_EQ(book.spread(), 1);
+
+    const auto d = book.depth(1); // only the top level per side
+    EXPECT_EQ(d.bids, (std::vector<Level>{{104, 2, 1}}));
+    EXPECT_EQ(d.asks, (std::vector<Level>{{105, 4, 1}}));
+}
+
 TEST_F(EngineTest, CrossingLimitTradesAtMakerPrice) {
     engine.onNewOrder(limit(1, Side::Sell, 100, 10));
     rec.clear();

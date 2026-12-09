@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <vector>
 #include <list>
 #include <map>
 #include <optional>
@@ -36,6 +37,9 @@ public:
 
     std::optional<Price> best_bid() const;
     std::optional<Price> best_ask() const;
+
+    std::optional<Price> spread() const; //best ask - best bid
+    
 
     std::size_t order_count() const { return index_.size(); } // number of resting orders
     std::size_t level_count(Side side) const; // number of price levels on that side
@@ -79,6 +83,21 @@ public:
     bool can_fill(Side takerSide, Price limit, bool market, Quantity qty) const;
     void check_invariants() const; // for unit tests only; checks that the index and levels are consistent
 
+
+    struct LevelInfo {
+        Price price;
+        std::uint64_t totalQty;
+        std::size_t orderCount;
+        bool operator==(const LevelInfo&) const = default;
+    };
+
+    struct Depth {
+        std::vector<LevelInfo> bids;
+        std::vector<LevelInfo> asks;
+    };
+
+    Depth depth(std::size_t n) const;
+
 private:
     BidLevels bids_;
     AskLevels asks_;
@@ -90,4 +109,6 @@ private:
         return s == Side::Buy ? f(bids_) : f(asks_);
     }
 };
+
+
 } // namespace lob
