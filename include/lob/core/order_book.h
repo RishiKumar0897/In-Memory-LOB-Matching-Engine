@@ -29,6 +29,8 @@ public:
         Side side;
         Price price;
         Level::iterator it; // points to the order in the level
+        BidLevels::iterator bidLevel; //valid if side is Buy
+        AskLevels::iterator askLevel; //valid if side is Sell
     };
 
     bool add_order(const Order& order);
