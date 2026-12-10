@@ -14,7 +14,7 @@ bool OrderBook::add_order(const Order& order) {
         auto lvl = levels.try_emplace(order.price).first;
         lvl->second.push_back(order);
 
-        Locator loc{order.side, order.price, std::prev(lvl->second.end())};
+        Locator loc{order.side, order.price, std::prev(lvl->second.end()), {}, {}};
 
         // levels is BidLevels or AskLevels, so put the iterator in the matching field
         if constexpr (std::is_same_v<std::decay_t<decltype(levels)>, BidLevels>)

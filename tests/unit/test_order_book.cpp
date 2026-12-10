@@ -373,3 +373,68 @@ TEST_F(OrderBookTest, DepthAfterCancel) {
     EXPECT_EQ(d.asks[0].totalQty, 30u);
 }
 
+// A buy sweeps two ask levels: filled makers leave the book, the emptied level is pruned,
+// and the partly filled maker keeps a valid index entry (it can still be found and canceled).
+TEST_F(OrderBookTest, SweepLeavesBookConsistent) {
+    book.add_order(limit(1, Side::Sell, 100, 5));
+    book.add_order(limit(2, Side::Sell, 100, 5));
+    book.add_order(limit(3, Side::Sell, 101, 5));
+
+    Order taker = limit(9, Side::Buy, 101, 12);
+    auto fills = match(book, taker);
+
+    ASSERT_EQ(fills.size(), 3u);
+    EXPECT_EQ(fills[0].maker, 1u);
+    EXPECT_EQ(fills[0].qty, 5u);
+    EXPECT_EQ(fills[0].price, 100);
+    EXPECT_EQ(fills[1].maker, 2u);
+    EXPECT_EQ(fills[1].qty, 5u);
+    EXPECT_EQ(fills[1].price, 100);
+    EXPECT_EQ(fills[2].maker, 3u);
+    EXPECT_EQ(fills[2].qty, 2u);
+    EXPECT_EQ(fills[2].price, 101);
+    EXPECT_TRUE(taker.isFilled());
+
+    // filled makers are gone from the index
+    EXPECT_EQ(book.find_order(1), nullptr);
+    EXPECT_EQ(book.find_order(2), nullptr);
+
+    // level 100 pruned, 101 is now best with the leftover
+    EXPECT_EQ(book.level_count(Side::Sell), 1u);
+    EXPECT_EQ(book.best_ask(), 101);
+    ASSERT_NE(book.find_order(3), nullptr);
+    EXPECT_EQ(book.find_order(3)->remainingQuantity, 3u);
+    book.check_invariants();
+
+    // the survivor's Locator still points at a live level
+    EXPECT_TRUE(book.cancel_order(3));
+    EXPECT_EQ(book.order_count(), 0u);
+    EXPECT_EQ(book.level_count(Side::Sell), 0u);
+}
+
+// Same on the bid side: a sell sweeps from the highest bid down.
+TEST_F(OrderBookTest, SellSweepLeavesBookConsistent) {
+    book.add_order(limit(1, Side::Buy, 101, 5));
+    book.add_order(limit(2, Side::Buy, 100, 5));
+    book.add_order(limit(3, Side::Buy, 100, 5));
+
+    Order taker = limit(9, Side::Sell, 100, 7);
+    auto fills = match(book, taker);
+
+    ASSERT_EQ(fills.size(), 2u);
+    EXPECT_EQ(fills[0].maker, 1u);
+    EXPECT_EQ(fills[0].price, 101);
+    EXPECT_EQ(fills[1].maker, 2u);
+    EXPECT_EQ(fills[1].qty, 2u);
+    EXPECT_EQ(fills[1].price, 100);
+
+    EXPECT_EQ(book.find_order(1), nullptr);
+    EXPECT_EQ(book.level_count(Side::Buy), 1u);
+    EXPECT_EQ(book.best_bid(), 100);
+    EXPECT_EQ(book.find_order(2)->remainingQuantity, 3u);
+    book.check_invariants();
+
+    EXPECT_TRUE(book.cancel_order(2));
+    EXPECT_TRUE(book.cancel_order(3));
+    EXPECT_EQ(book.order_count(), 0u);
+}
