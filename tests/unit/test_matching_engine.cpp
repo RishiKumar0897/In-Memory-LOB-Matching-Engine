@@ -352,3 +352,50 @@ TEST_F(EngineTest, OnCommandDispatchesEachType) {
     engine.onCommand(Command{CancelOrder{1}});
     EXPECT_EQ(engine.book().order_count(), 0u);
 }
+
+TEST_F(EngineTest, MarketPartialFillRemainderCancelled) {
+    engine.onNewOrder(limit(1, Side::Sell, 100, 5));
+    rec.clear();
+    engine.onNewOrder(market(2, Side::Buy, 10));
+
+    ASSERT_EQ(rec.trades.size(), 1u);
+    EXPECT_EQ(rec.trades[0].qty, 5u);
+    EXPECT_EQ(rec.execution_reports.back().type, ExecType::Canceled);
+    EXPECT_EQ(rec.execution_reports.back().leavesQty, 5u);
+    EXPECT_EQ(rec.execution_reports.back().cumQty, 5u);
+    EXPECT_EQ(engine.book().order_count(), 0u); // remainder never rests
+}
+
+TEST_F(EngineTest, MarketSellSweepsBidsBestFirst) {
+    engine.onNewOrder(limit(1, Side::Buy, 98, 5));
+    engine.onNewOrder(limit(2, Side::Buy, 100, 5));
+    rec.clear();
+    engine.onNewOrder(market(3, Side::Sell, 10));
+
+    ASSERT_EQ(rec.trades.size(), 2u);
+    EXPECT_EQ(rec.trades[0].price, 100); // best bid first
+    EXPECT_EQ(rec.trades[1].price, 98);
+    EXPECT_EQ(engine.book().order_count(), 0u);
+}
+
+TEST_F(EngineTest, MarketFokWithoutEnoughLiquidityIsRejected) {
+    engine.onNewOrder(limit(1, Side::Sell, 100, 5));
+    rec.clear();
+    engine.onNewOrder(market(2, Side::Buy, 10, TimeInForce::FOK));
+
+    ASSERT_EQ(rec.events.size(), 1u);
+    EXPECT_EQ(er(0).type, ExecType::Rejected);
+    EXPECT_EQ(er(0).reason, RejectReason::FokCannotFill);
+    EXPECT_EQ(engine.book().find_order(1)->remainingQuantity, 5u); // book untouched
+}
+
+TEST_F(EngineTest, MarketFokWithEnoughLiquidityFills) {
+    engine.onNewOrder(limit(1, Side::Sell, 100, 5));
+    engine.onNewOrder(limit(2, Side::Sell, 105, 5));
+    rec.clear();
+    engine.onNewOrder(market(3, Side::Buy, 10, TimeInForce::FOK));
+
+    EXPECT_EQ(rec.trades.size(), 2u);
+    EXPECT_EQ(rec.execution_reports.back().type, ExecType::Fill);
+    EXPECT_EQ(engine.book().order_count(), 0u);
+}
