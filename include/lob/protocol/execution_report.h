@@ -59,6 +59,7 @@ namespace lob {
     struct ExecutionReport {
     std::uint64_t seq;       // engine sequence number
     OrderId orderId;
+    OrderId clientOrderId;   // needed to match reports to original order
     Price price;             // last fill price (Fill/PartialFill), else order price
     Quantity lastQty;        // qty filled in this event (0 if not a fill)
     Quantity leavesQty;      // still open on the book

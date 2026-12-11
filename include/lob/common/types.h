@@ -24,6 +24,7 @@ using SymbolId = std::uint32_t; // instrument, as a number (cheaper than a strin
 // One order. Fields go largest to smallest to minimise padding bytes.
 struct Order {
     OrderId id;
+    OrderId clientOrderId;   // needed to match reports to original order
     Price price;         // ignored for Market orders
     Timestamp timestamp; // arrival time; breaks ties at the same price (earlier fills first)
     Quantity originalQuantity;

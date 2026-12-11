@@ -9,8 +9,8 @@
 TEST(ExecutionReport, FieldOrdersAreCorrect) {
     // 8 (seq) + 8 (maker) + 8 (taker) + 8 (price) + 4 (qty) + 1 (side) = 37 -> 40 (align 8)
     EXPECT_EQ(sizeof(lob::Trade), 40u);
-    // 8 (seq) + 8 (id) + 8 (price) + 3x4 (qtys) + 3x1 (enums) = 39 -> 40 (align 8)
-    EXPECT_EQ(sizeof(lob::ExecutionReport), 40u);
+    // 8 (seq) + 8 (id) + 8 (client id) + 8 (price) + 3x4 (qtys) + 3x1 (enums) = 47 -> 48 (align 8)
+    EXPECT_EQ(sizeof(lob::ExecutionReport), 48u);
 
     // Enum fields are packed together after the 4-byte fields.
     EXPECT_EQ(offsetof(lob::ExecutionReport, side) + 1, offsetof(lob::ExecutionReport, type));

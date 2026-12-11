@@ -48,7 +48,7 @@ protected:
 // ---------- new orders ----------
 
 TEST_F(EngineTest, NonCrossingLimitRestsAndIsAcked) {
-    engine.onNewOrder(limit(1, Side::Buy, 100, 10));
+    engine.on(limit(1, Side::Buy, 100, 10));
 
     ASSERT_EQ(rec.events.size(), 1u);
     EXPECT_EQ(er(0).type, ExecType::New);
@@ -70,11 +70,11 @@ TEST_F(EngineTest, EmptyBookHasNoSpreadOrDepth) {
 }
 
 TEST_F(EngineTest, RestingOrdersBuildSpreadAndDepth) {
-    engine.onNewOrder(limit(1, Side::Buy, 100, 10));
-    engine.onNewOrder(limit(2, Side::Buy, 100, 5));  // joins the 100 level
-    engine.onNewOrder(limit(3, Side::Buy, 99, 7));
-    engine.onNewOrder(limit(4, Side::Sell, 103, 8));
-    engine.onNewOrder(limit(5, Side::Sell, 105, 4));
+    engine.on(limit(1, Side::Buy, 100, 10));
+    engine.on(limit(2, Side::Buy, 100, 5));  // joins the 100 level
+    engine.on(limit(3, Side::Buy, 99, 7));
+    engine.on(limit(4, Side::Sell, 103, 8));
+    engine.on(limit(5, Side::Sell, 105, 4));
     ASSERT_TRUE(rec.trades.empty()); // nothing crossed
 
     const OrderBook& book = engine.book();
@@ -88,12 +88,12 @@ TEST_F(EngineTest, RestingOrdersBuildSpreadAndDepth) {
 }
 
 TEST_F(EngineTest, TradesUpdateSpreadAndDepth) {
-    engine.onNewOrder(limit(1, Side::Buy, 100, 10));
-    engine.onNewOrder(limit(2, Side::Sell, 103, 8));
-    engine.onNewOrder(limit(3, Side::Sell, 105, 4));
+    engine.on(limit(1, Side::Buy, 100, 10));
+    engine.on(limit(2, Side::Sell, 103, 8));
+    engine.on(limit(3, Side::Sell, 105, 4));
 
     // Buy 10 @ 104: takes all 8 at 103, the 2 left over rest as the new best bid.
-    engine.onNewOrder(limit(4, Side::Buy, 104, 10));
+    engine.on(limit(4, Side::Buy, 104, 10));
     ASSERT_EQ(rec.trades.size(), 1u);
 
     const OrderBook& book = engine.book();
@@ -107,9 +107,9 @@ TEST_F(EngineTest, TradesUpdateSpreadAndDepth) {
 }
 
 TEST_F(EngineTest, CrossingLimitTradesAtMakerPrice) {
-    engine.onNewOrder(limit(1, Side::Sell, 100, 10));
+    engine.on(limit(1, Side::Sell, 100, 10));
     rec.clear();
-    engine.onNewOrder(limit(2, Side::Buy, 101, 4));
+    engine.on(limit(2, Side::Buy, 101, 4));
 
     // New(taker), Trade, maker report, taker report
     ASSERT_EQ(rec.events.size(), 4u);
@@ -141,8 +141,8 @@ TEST_F(EngineTest, CrossingLimitTradesAtMakerPrice) {
 }
 
 TEST_F(EngineTest, GtcLeftoverRests) {
-    engine.onNewOrder(limit(1, Side::Sell, 100, 10));
-    engine.onNewOrder(limit(2, Side::Buy, 100, 15));
+    engine.on(limit(1, Side::Sell, 100, 10));
+    engine.on(limit(2, Side::Buy, 100, 15));
 
     EXPECT_EQ(engine.book().order_count(), 1u);
     EXPECT_EQ(engine.book().best_bid(), 100);
@@ -151,9 +151,9 @@ TEST_F(EngineTest, GtcLeftoverRests) {
 }
 
 TEST_F(EngineTest, IocLeftoverIsCanceled) {
-    engine.onNewOrder(limit(1, Side::Sell, 100, 10));
+    engine.on(limit(1, Side::Sell, 100, 10));
     rec.clear();
-    engine.onNewOrder(limit(2, Side::Buy, 100, 15, TimeInForce::IOC));
+    engine.on(limit(2, Side::Buy, 100, 15, TimeInForce::IOC));
 
     EXPECT_EQ(rec.execution_reports.back().type, ExecType::Canceled);
     EXPECT_EQ(rec.execution_reports.back().leavesQty, 5u);
@@ -161,16 +161,16 @@ TEST_F(EngineTest, IocLeftoverIsCanceled) {
 }
 
 TEST_F(EngineTest, MarketOrderWithNoLiquidityIsCanceled) {
-    engine.onNewOrder(market(1, Side::Buy, 10));
+    engine.on(market(1, Side::Buy, 10));
     EXPECT_EQ(rec.execution_reports.back().type, ExecType::Canceled);
     EXPECT_TRUE(rec.trades.empty());
     EXPECT_EQ(engine.book().order_count(), 0u);
 }
 
 TEST_F(EngineTest, MarketOrderSweepsLevels) {
-    engine.onNewOrder(limit(1, Side::Sell, 100, 5));
-    engine.onNewOrder(limit(2, Side::Sell, 102, 5));
-    engine.onNewOrder(market(3, Side::Buy, 10));
+    engine.on(limit(1, Side::Sell, 100, 5));
+    engine.on(limit(2, Side::Sell, 102, 5));
+    engine.on(market(3, Side::Buy, 10));
 
     ASSERT_EQ(rec.trades.size(), 2u);
     EXPECT_EQ(rec.trades[0].price, 100);
@@ -179,9 +179,9 @@ TEST_F(EngineTest, MarketOrderSweepsLevels) {
 }
 
 TEST_F(EngineTest, FokThatCannotFillIsRejectedAndTouchesNothing) {
-    engine.onNewOrder(limit(1, Side::Sell, 100, 5));
+    engine.on(limit(1, Side::Sell, 100, 5));
     rec.clear();
-    engine.onNewOrder(limit(2, Side::Buy, 100, 10, TimeInForce::FOK));
+    engine.on(limit(2, Side::Buy, 100, 10, TimeInForce::FOK));
 
     ASSERT_EQ(rec.events.size(), 1u);
     EXPECT_EQ(er(0).type, ExecType::Rejected);
@@ -190,29 +190,78 @@ TEST_F(EngineTest, FokThatCannotFillIsRejectedAndTouchesNothing) {
 }
 
 TEST_F(EngineTest, FokThatCanFillFillsCompletely) {
-    engine.onNewOrder(limit(1, Side::Sell, 100, 5));
-    engine.onNewOrder(limit(2, Side::Sell, 101, 5));
+    engine.on(limit(1, Side::Sell, 100, 5));
+    engine.on(limit(2, Side::Sell, 101, 5));
     rec.clear();
-    engine.onNewOrder(limit(3, Side::Buy, 101, 10, TimeInForce::FOK));
+    engine.on(limit(3, Side::Buy, 101, 10, TimeInForce::FOK));
 
     EXPECT_EQ(rec.trades.size(), 2u);
     EXPECT_EQ(rec.execution_reports.back().type, ExecType::Fill);
     EXPECT_EQ(engine.book().order_count(), 0u);
 }
 
-TEST_F(EngineTest, DuplicateRestingIdIsRejected) {
-    engine.onNewOrder(limit(1, Side::Buy, 100, 10));
-    rec.clear();
-    engine.onNewOrder(limit(1, Side::Buy, 99, 10));
+// ---------- engine-assigned ids ----------
 
-    ASSERT_EQ(rec.events.size(), 1u);
+TEST_F(EngineTest, EngineAssignsSequentialIdsAndEchoesClientId) {
+    engine.on(limit(500, Side::Buy, 100, 10));
+    engine.on(limit(7, Side::Buy, 99, 10));
+
+    ASSERT_EQ(rec.execution_reports.size(), 2u);
+    EXPECT_EQ(er(0).orderId, 1u);
+    EXPECT_EQ(er(0).clientOrderId, 500u);
+    EXPECT_EQ(er(1).orderId, 2u);
+    EXPECT_EQ(er(1).clientOrderId, 7u);
+    EXPECT_NE(engine.book().find_order(1), nullptr);
+    EXPECT_NE(engine.book().find_order(2), nullptr);
+}
+
+TEST_F(EngineTest, ReusedClientIdGetsItsOwnEngineId) {
+    engine.on(limit(1, Side::Buy, 100, 10));
+    engine.on(limit(1, Side::Buy, 99, 10)); // same client id, still accepted
+
+    ASSERT_EQ(rec.execution_reports.size(), 2u);
+    EXPECT_EQ(er(1).type, ExecType::New);
+    EXPECT_EQ(er(1).orderId, 2u);
+    EXPECT_EQ(engine.book().order_count(), 2u);
+}
+
+TEST_F(EngineTest, RejectedOrderConsumesNoEngineId) {
+    engine.on(limit(10, Side::Buy, 100, 0)); // invalid qty
+    engine.on(limit(11, Side::Buy, 100, 10));
+
     EXPECT_EQ(er(0).type, ExecType::Rejected);
-    EXPECT_EQ(er(0).reason, RejectReason::DuplicateOrderId);
-    EXPECT_EQ(engine.book().order_count(), 1u);
+    EXPECT_EQ(er(0).orderId, 0u);
+    EXPECT_EQ(er(0).clientOrderId, 10u);
+    EXPECT_EQ(er(1).orderId, 1u); // first accepted order still gets id 1
+}
+
+TEST_F(EngineTest, FillReportsCarryClientIdsForBothSides) {
+    engine.on(limit(900, Side::Sell, 100, 10));
+    rec.clear();
+    engine.on(limit(901, Side::Buy, 100, 4));
+
+    ASSERT_EQ(rec.execution_reports.size(), 3u); // New, maker fill, taker fill
+    EXPECT_EQ(er(1).orderId, 1u);
+    EXPECT_EQ(er(1).clientOrderId, 900u);
+    EXPECT_EQ(er(2).orderId, 2u);
+    EXPECT_EQ(er(2).clientOrderId, 901u);
+}
+
+TEST_F(EngineTest, CancelUsesEngineIdNotClientId) {
+    engine.on(limit(42, Side::Buy, 100, 10)); // engine id 1
+    rec.clear();
+
+    engine.on(CancelOrder{42}); // client id is not an engine id
+    EXPECT_EQ(er(0).reason, RejectReason::OrderNotFound);
+
+    engine.on(CancelOrder{1});
+    EXPECT_EQ(er(1).type, ExecType::Canceled);
+    EXPECT_EQ(er(1).clientOrderId, 42u);
+    EXPECT_EQ(engine.book().order_count(), 0u);
 }
 
 TEST_F(EngineTest, InvalidOrderIsRejectedByValidator) {
-    engine.onNewOrder(limit(1, Side::Buy, 100, 0));
+    engine.on(limit(1, Side::Buy, 100, 0));
     ASSERT_EQ(rec.events.size(), 1u);
     EXPECT_EQ(er(0).type, ExecType::Rejected);
     EXPECT_EQ(er(0).reason, RejectReason::InvalidQuantity);
@@ -220,9 +269,9 @@ TEST_F(EngineTest, InvalidOrderIsRejectedByValidator) {
 }
 
 TEST_F(EngineTest, SequenceNumbersStrictlyIncrease) {
-    engine.onNewOrder(limit(1, Side::Sell, 100, 5));
-    engine.onNewOrder(limit(2, Side::Sell, 100, 5));
-    engine.onNewOrder(limit(3, Side::Buy, 100, 10));
+    engine.on(limit(1, Side::Sell, 100, 5));
+    engine.on(limit(2, Side::Sell, 100, 5));
+    engine.on(limit(3, Side::Buy, 100, 10));
 
     std::uint64_t last = 0;
     for (const auto& ev : rec.events) {
@@ -235,9 +284,9 @@ TEST_F(EngineTest, SequenceNumbersStrictlyIncrease) {
 // ---------- cancel ----------
 
 TEST_F(EngineTest, CancelRemovesOrder) {
-    engine.onNewOrder(limit(1, Side::Buy, 100, 10));
+    engine.on(limit(1, Side::Buy, 100, 10));
     rec.clear();
-    engine.onCancelOrder(CancelOrder{1});
+    engine.on(CancelOrder{1});
 
     ASSERT_EQ(rec.events.size(), 1u);
     EXPECT_EQ(er(0).type, ExecType::Canceled);
@@ -246,7 +295,7 @@ TEST_F(EngineTest, CancelRemovesOrder) {
 }
 
 TEST_F(EngineTest, CancelUnknownIsRejected) {
-    engine.onCancelOrder(CancelOrder{99});
+    engine.on(CancelOrder{99});
     ASSERT_EQ(rec.events.size(), 1u);
     EXPECT_EQ(er(0).type, ExecType::Rejected);
     EXPECT_EQ(er(0).reason, RejectReason::OrderNotFound);
@@ -255,34 +304,34 @@ TEST_F(EngineTest, CancelUnknownIsRejected) {
 // ---------- modify ----------
 
 TEST_F(EngineTest, ModifyReduceKeepsPriority) {
-    engine.onNewOrder(limit(1, Side::Buy, 100, 10));
-    engine.onNewOrder(limit(2, Side::Buy, 100, 10));
+    engine.on(limit(1, Side::Buy, 100, 10));
+    engine.on(limit(2, Side::Buy, 100, 10));
     rec.clear();
 
-    engine.onModifyOrder(ModifyOrder{1, 100, 5});
+    engine.on(ModifyOrder{1, 100, 5});
     ASSERT_EQ(rec.events.size(), 1u);
     EXPECT_EQ(er(0).type, ExecType::Replaced);
     EXPECT_EQ(er(0).leavesQty, 5u);
 
-    engine.onNewOrder(limit(3, Side::Sell, 100, 5));
+    engine.on(limit(3, Side::Sell, 100, 5));
     ASSERT_EQ(rec.trades.size(), 1u);
     EXPECT_EQ(rec.trades[0].makerId, 1u); // 1 is still first in line
 }
 
 TEST_F(EngineTest, ModifyIncreaseLosesPriority) {
-    engine.onNewOrder(limit(1, Side::Buy, 100, 10));
-    engine.onNewOrder(limit(2, Side::Buy, 100, 10));
-    engine.onModifyOrder(ModifyOrder{1, 100, 20});
+    engine.on(limit(1, Side::Buy, 100, 10));
+    engine.on(limit(2, Side::Buy, 100, 10));
+    engine.on(ModifyOrder{1, 100, 20});
     rec.clear();
 
-    engine.onNewOrder(limit(3, Side::Sell, 100, 5));
+    engine.on(limit(3, Side::Sell, 100, 5));
     ASSERT_EQ(rec.trades.size(), 1u);
     EXPECT_EQ(rec.trades[0].makerId, 2u); // 1 went to the back
 }
 
 TEST_F(EngineTest, ModifyPriceMovesTheOrder) {
-    engine.onNewOrder(limit(1, Side::Buy, 100, 10));
-    engine.onModifyOrder(ModifyOrder{1, 98, 10});
+    engine.on(limit(1, Side::Buy, 100, 10));
+    engine.on(ModifyOrder{1, 98, 10});
 
     EXPECT_EQ(engine.book().best_bid(), 98);
     EXPECT_EQ(engine.book().level_count(Side::Buy), 1u); // old level removed
@@ -290,11 +339,11 @@ TEST_F(EngineTest, ModifyPriceMovesTheOrder) {
 }
 
 TEST_F(EngineTest, ModifyAcrossTheSpreadTrades) {
-    engine.onNewOrder(limit(1, Side::Buy, 99, 10));
-    engine.onNewOrder(limit(2, Side::Sell, 100, 4));
+    engine.on(limit(1, Side::Buy, 99, 10));
+    engine.on(limit(2, Side::Sell, 100, 4));
     rec.clear();
 
-    engine.onModifyOrder(ModifyOrder{1, 100, 10});
+    engine.on(ModifyOrder{1, 100, 10});
     EXPECT_EQ(er(0).type, ExecType::Replaced);
     ASSERT_EQ(rec.trades.size(), 1u);
     EXPECT_EQ(rec.trades[0].makerId, 2u);
@@ -304,11 +353,11 @@ TEST_F(EngineTest, ModifyAcrossTheSpreadTrades) {
 }
 
 TEST_F(EngineTest, ModifyPartiallyFilledOrderUsesTotalQuantity) {
-    engine.onNewOrder(limit(1, Side::Sell, 100, 100));
-    engine.onNewOrder(limit(2, Side::Buy, 100, 30)); // fills 30 of order 1
+    engine.on(limit(1, Side::Sell, 100, 100));
+    engine.on(limit(2, Side::Buy, 100, 30)); // fills 30 of order 1
     rec.clear();
 
-    engine.onModifyOrder(ModifyOrder{1, 100, 50}); // new total 50 → 20 left
+    engine.on(ModifyOrder{1, 100, 50}); // new total 50 → 20 left
     ASSERT_EQ(rec.events.size(), 1u);
     EXPECT_EQ(er(0).type, ExecType::Replaced);
     EXPECT_EQ(er(0).leavesQty, 20u);
@@ -316,11 +365,11 @@ TEST_F(EngineTest, ModifyPartiallyFilledOrderUsesTotalQuantity) {
 }
 
 TEST_F(EngineTest, ModifyBelowFilledQuantityIsRejected) {
-    engine.onNewOrder(limit(1, Side::Sell, 100, 100));
-    engine.onNewOrder(limit(2, Side::Buy, 100, 30));
+    engine.on(limit(1, Side::Sell, 100, 100));
+    engine.on(limit(2, Side::Buy, 100, 30));
     rec.clear();
 
-    engine.onModifyOrder(ModifyOrder{1, 100, 30});
+    engine.on(ModifyOrder{1, 100, 30});
     ASSERT_EQ(rec.events.size(), 1u);
     EXPECT_EQ(er(0).type, ExecType::Rejected);
     EXPECT_EQ(er(0).reason, RejectReason::InvalidModify);
@@ -328,15 +377,15 @@ TEST_F(EngineTest, ModifyBelowFilledQuantityIsRejected) {
 }
 
 TEST_F(EngineTest, ModifyUnknownIsRejected) {
-    engine.onModifyOrder(ModifyOrder{99, 100, 10});
+    engine.on(ModifyOrder{99, 100, 10});
     ASSERT_EQ(rec.events.size(), 1u);
     EXPECT_EQ(er(0).reason, RejectReason::OrderNotFound);
 }
 
 TEST_F(EngineTest, ModifyToInvalidPriceIsRejected) {
-    engine.onNewOrder(limit(1, Side::Buy, 100, 10));
+    engine.on(limit(1, Side::Buy, 100, 10));
     rec.clear();
-    engine.onModifyOrder(ModifyOrder{1, -5, 10});
+    engine.on(ModifyOrder{1, -5, 10});
 
     ASSERT_EQ(rec.events.size(), 1u);
     EXPECT_EQ(er(0).reason, RejectReason::InvalidPrice);
@@ -345,18 +394,18 @@ TEST_F(EngineTest, ModifyToInvalidPriceIsRejected) {
 
 // ---------- dispatch ----------
 
-TEST_F(EngineTest, OnCommandDispatchesEachType) {
-    engine.onCommand(Command{limit(1, Side::Buy, 100, 10)});
-    engine.onCommand(Command{ModifyOrder{1, 101, 10}});
+TEST_F(EngineTest, OnDispatchesEachCommandType) {
+    engine.on(Command{limit(1, Side::Buy, 100, 10)});
+    engine.on(Command{ModifyOrder{1, 101, 10}});
     EXPECT_EQ(engine.book().best_bid(), 101);
-    engine.onCommand(Command{CancelOrder{1}});
+    engine.on(Command{CancelOrder{1}});
     EXPECT_EQ(engine.book().order_count(), 0u);
 }
 
 TEST_F(EngineTest, MarketPartialFillRemainderCancelled) {
-    engine.onNewOrder(limit(1, Side::Sell, 100, 5));
+    engine.on(limit(1, Side::Sell, 100, 5));
     rec.clear();
-    engine.onNewOrder(market(2, Side::Buy, 10));
+    engine.on(market(2, Side::Buy, 10));
 
     ASSERT_EQ(rec.trades.size(), 1u);
     EXPECT_EQ(rec.trades[0].qty, 5u);
@@ -367,10 +416,10 @@ TEST_F(EngineTest, MarketPartialFillRemainderCancelled) {
 }
 
 TEST_F(EngineTest, MarketSellSweepsBidsBestFirst) {
-    engine.onNewOrder(limit(1, Side::Buy, 98, 5));
-    engine.onNewOrder(limit(2, Side::Buy, 100, 5));
+    engine.on(limit(1, Side::Buy, 98, 5));
+    engine.on(limit(2, Side::Buy, 100, 5));
     rec.clear();
-    engine.onNewOrder(market(3, Side::Sell, 10));
+    engine.on(market(3, Side::Sell, 10));
 
     ASSERT_EQ(rec.trades.size(), 2u);
     EXPECT_EQ(rec.trades[0].price, 100); // best bid first
@@ -379,9 +428,9 @@ TEST_F(EngineTest, MarketSellSweepsBidsBestFirst) {
 }
 
 TEST_F(EngineTest, MarketFokWithoutEnoughLiquidityIsRejected) {
-    engine.onNewOrder(limit(1, Side::Sell, 100, 5));
+    engine.on(limit(1, Side::Sell, 100, 5));
     rec.clear();
-    engine.onNewOrder(market(2, Side::Buy, 10, TimeInForce::FOK));
+    engine.on(market(2, Side::Buy, 10, TimeInForce::FOK));
 
     ASSERT_EQ(rec.events.size(), 1u);
     EXPECT_EQ(er(0).type, ExecType::Rejected);
@@ -390,10 +439,10 @@ TEST_F(EngineTest, MarketFokWithoutEnoughLiquidityIsRejected) {
 }
 
 TEST_F(EngineTest, MarketFokWithEnoughLiquidityFills) {
-    engine.onNewOrder(limit(1, Side::Sell, 100, 5));
-    engine.onNewOrder(limit(2, Side::Sell, 105, 5));
+    engine.on(limit(1, Side::Sell, 100, 5));
+    engine.on(limit(2, Side::Sell, 105, 5));
     rec.clear();
-    engine.onNewOrder(market(3, Side::Buy, 10, TimeInForce::FOK));
+    engine.on(market(3, Side::Buy, 10, TimeInForce::FOK));
 
     EXPECT_EQ(rec.trades.size(), 2u);
     EXPECT_EQ(rec.execution_reports.back().type, ExecType::Fill);

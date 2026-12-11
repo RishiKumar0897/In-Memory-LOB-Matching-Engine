@@ -19,8 +19,34 @@ public:
 
     const OrderBook& book() const { return book_; }
 
+    // one entry point for every command
+    void on(const Command& cmd) {
+        std::visit(
+            [&](const auto& m) {
+                using T = std::decay_t<decltype(m)>;
+                if constexpr (std::is_same_v<T, NewOrder>)
+                    onNewOrder(m);
+                else if constexpr (std::is_same_v<T, CancelOrder>)
+                    onCancelOrder(m);
+                else
+                    onModifyOrder(m);
+            },
+            cmd);
+    }
+
+private:
+    void emit(const ExecutionReport& er) { listener_.onExecutionReport(er); }
+    void emit(const Trade& t) { listener_.onTrade(t); }
+
+    Listener& listener_;
+    OrderBook book_;
+    std::uint64_t next_seq_ = 1;
+    InstrumentConfig config_{};
+    OrderId next_order_id_ = 1; // engine-assigned ids, only for accepted orders
+
     void onNewOrder(const NewOrder& n) {
-        Order order{.id = n.client_order_id,
+        Order order{.id = 0,
+                    .clientOrderId = n.client_order_id,
                     .price = n.price,
                     .timestamp = now(),
                     .originalQuantity = n.qty,
@@ -36,10 +62,6 @@ public:
             emit(report(order, ExecType::Rejected, 0, 0, r));
             return;
         }
-        if (book_.find_order(order.id)) {
-            emit(report(order, ExecType::Rejected, 0, 0, RejectReason::DuplicateOrderId));
-            return;
-        }
         if (order.timeInForce == TimeInForce::FOK &&
             !book_.can_fill(order.side, order.price, order.orderType == OrderType::Market,
                             order.originalQuantity)) {
@@ -47,6 +69,7 @@ public:
             return;
         }
 
+        order.id = next_order_id_++; // passed every check: give it an engine id
         emit(report(order, ExecType::New));
         match_and_rest(order);
     }
@@ -121,34 +144,11 @@ public:
         emit(report(order, ExecType::Canceled));
     }
 
-    // one entry point for every command
-    void onCommand(const Command& cmd) {
-        std::visit(
-            [&](const auto& m) {
-                using T = std::decay_t<decltype(m)>;
-                if constexpr (std::is_same_v<T, NewOrder>)
-                    onNewOrder(m);
-                else if constexpr (std::is_same_v<T, CancelOrder>)
-                    onCancelOrder(m);
-                else
-                    onModifyOrder(m);
-            },
-            cmd);
-    }
-
-private:
-    void emit(const ExecutionReport& er) { listener_.onExecutionReport(er); }
-    void emit(const Trade& t) { listener_.onTrade(t); }
-
-    Listener& listener_;
-    OrderBook book_;
-    std::uint64_t next_seq_ = 1;
-    InstrumentConfig config_{};
-
     ExecutionReport report(const Order& order, ExecType type, Quantity lastQty = 0, Price price = 0,
                            RejectReason reason = RejectReason::None) {
         return ExecutionReport{.seq = next_seq_++,
                                .orderId = order.id,
+                               .clientOrderId = order.clientOrderId,
                                .price = (lastQty > 0) ? price : order.price,
                                .lastQty = lastQty,
                                .leavesQty = order.remainingQuantity,
