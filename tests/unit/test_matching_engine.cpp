@@ -156,7 +156,7 @@ TEST_F(EngineTest, IocLeftoverIsCanceled) {
     engine.on(limit(2, Side::Buy, 100, 15, TimeInForce::IOC));
 
     EXPECT_EQ(rec.execution_reports.back().type, ExecType::Canceled);
-    EXPECT_EQ(rec.execution_reports.back().leavesQty, 5u);
+    EXPECT_EQ(rec.execution_reports.back().leavesQty, 0u);
     EXPECT_EQ(engine.book().order_count(), 0u);
 }
 
@@ -410,7 +410,7 @@ TEST_F(EngineTest, MarketPartialFillRemainderCancelled) {
     ASSERT_EQ(rec.trades.size(), 1u);
     EXPECT_EQ(rec.trades[0].qty, 5u);
     EXPECT_EQ(rec.execution_reports.back().type, ExecType::Canceled);
-    EXPECT_EQ(rec.execution_reports.back().leavesQty, 5u);
+    EXPECT_EQ(rec.execution_reports.back().leavesQty, 0u);
     EXPECT_EQ(rec.execution_reports.back().cumQty, 5u);
     EXPECT_EQ(engine.book().order_count(), 0u); // remainder never rests
 }

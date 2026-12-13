@@ -175,6 +175,7 @@ private:
         if (order.orderType == OrderType::Limit && order.timeInForce == TimeInForce::GTC) {
             book_.add_order(order); // rests; the New/Replaced report was already sent
         } else {
+            order.remainingQuantity = 0; // report leavesQty = 0
             emit(report(order, ExecType::Canceled)); // IOC / Market leftover
         }
     }
